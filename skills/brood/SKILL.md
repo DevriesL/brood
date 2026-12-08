@@ -55,24 +55,28 @@ Do not automatically `followup_task` the most recent subagent just because it al
 - **Scope shifts across modules**: the new task targets different core files or domain knowledge than what the subagent holds. Never repurpose an idle subagent into another module.
 - **Trial-and-error baggage piles up ("keep the deliverable, drop the baggage")**: even within the same module, once an agent has accumulated many rounds of dead-end experiments and mid-flight corrections—while everything worth keeping is already captured in its latest clean file or conclusion—leave the old agent retired and start `v<gen+1>_<new_state>` (`fork_turns: "none"`) from that clean deliverable.
 
-## 6. Two-Way Compaction Recovery & Subagent Refusal Protocol
+## 6. Two-Way Compaction Recovery & Hot-Context Handover
+
+Treat visible compaction / continuation summaries as an **auxiliary signal rather than a blind binary switch**: a summary at the top of a subagent's context may have been inherited from the parent thread via `fork_turns: "all"`, while the absence of an obvious summary block does not guarantee zero truncation. Allow `"uncertain"` whenever compaction provenance cannot be confirmed, and judge reuse by **whether the subagent still holds an unpersisted first-hand hot-context advantage**.
 
 ### A. After Coordinator Compaction (Never Guess by Name)
 
-When your own conversation has undergone compaction (you see a continuation/compaction summary of earlier turns and no longer recall each subagent's exact history):
+When your own conversation has undergone compaction and you no longer recall each subagent's exact history:
 
 1. **Never infer a subagent's context from its `task_name` alone** and blindly dispatch new work to it.
 2. Call `collaboration.list_agents` and use `v<gen>_<state>` suffixes strictly to **rule out** superseded older generations (`v1` when `v2` exists) or clearly outdated stages, and to avoid name collisions when spawning.
 3. If the new task is independent or heavy (suited for `fork_turns: "none"`), skip waking old agents and spawn a fresh generation directly.
-4. If a latest-generation subagent likely holds valuable unpersisted working context worth continuing, probe it **first** via `collaboration.followup_task` (`send_message` will not wake an idle agent). Ask it to make **no edits yet** and briefly report:
-   - What module/scope it handled and its latest valid outputs or paths;
-   - Whether its own context already contains a **compaction / continuation summary** of earlier history (meaning the subagent itself has compacted).
-   If its scope does not match, or if it has already compacted (and the task is not strictly finishing its immediately incomplete step), soft-retire it and spawn `v<gen+1>_<new_state>` using its handover summary.
+4. If a latest-generation subagent likely holds live unpersisted working context worth continuing, probe it **first** via `collaboration.followup_task` (`send_message` will not wake an idle agent). Ask it to make **no edits yet** and briefly report:
+   - Its previous module/scope, latest valid outputs/paths, constraints, and verification method;
+   - Whether its own first-hand working details for that module are still directly live in recent turns (versus compacted away or `"uncertain"`).
+   Continue with that subagent only if its scope matches **and** its first-hand module details remain directly live with light trial baggage (or it is wrapping up an immediately incomplete step). Otherwise, soft-retire it and spawn `v<gen+1>_<new_state>` (`fork_turns: "none"`) seeded with its handover.
 
-### B. Subagent Compaction Self-Check & Refusal Clause
+### B. Subagent Hot-Context Self-Check & Refusal Clause
 
-Once a subagent has compacted on its own, its raw fine-grained working memory is already gone (replaced by a lossy summary), erasing the main advantage of reusing it for new stages. Because you cannot see a subagent's compaction state from outside—and a subagent will not refuse instructions unless explicitly authorized—include a **compaction self-check and refusal clause** (phrased in the session's active language) whenever sending a `followup_task` for new work beyond finishing an immediately incomplete step:
+Reusing an old subagent is worthwhile **only** when it retains live, unpersisted first-hand working details. Once its earlier module work has been compacted or buried under heavy trial-and-error—so that continuing safely would mainly rely on re-reading persisted workspace artifacts anyway—it holds **no memory advantage** over a fresh `fork_turns: "none"` successor, only extra context weight. *(Being able to reconstruct the baseline from disk artifacts is a reason to rotate to a clean successor, not a reason to keep piling onto an old thread.)*
 
-> *"Before starting, check whether your conversation history already contains a compaction / continuation summary of earlier turns. If it does—and this task is not strictly wrapping up the incomplete work you were just doing—refuse execution and reply only with a concise handover of your relevant context, key conclusions, constraints, and latest file paths so the coordinator can spawn a fresh successor."*
+Because you cannot inspect a subagent's internal context health from outside—and a subagent will not decline work unless authorized—append a **self-check and handover clause** (in the session's active language) whenever sending a `followup_task` for new stage work beyond finishing an immediately incomplete step:
 
-Whenever a subagent refuses under this clause and returns its context handover, leave that generation retired and spawn `v<gen+1>_<new_state>` (`fork_turns: "none"`) seeded with the handover.
+> *"Before executing, check whether your own first-hand working details for this module are still directly live in context (note: an early summary inherited from the parent thread does not disqualify you if your own module turns remain intact; report 'uncertain' if compaction provenance is unclear). Proceed if you are strictly finishing an immediately incomplete step, or if your first-hand module details are still directly available with light trial baggage. However, if the task shifts modules, lacks critical premises, or your own prior work has been compacted/buried such that proceeding would mainly rely on re-verifying from workspace artifacts anyway, refuse execution and reply only with a concise handover (baseline artifact paths, key constraints, and verification method) so a fresh successor can take over."*
+
+Whenever a subagent declines under this clause and returns its handover package, leave that generation retired and spawn `v<gen+1>_<new_state>` (`fork_turns: "none"`) with that package.
